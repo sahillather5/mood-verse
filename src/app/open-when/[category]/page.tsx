@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { getOpenWhenQuote } from "@/lib/supabase/quotes";
 import { trackOpenWhen } from "@/lib/achievements/achievementEngine";
 import { useAchievements } from "@/hooks/useAchievements";
 import { AchievementToast } from "@/components/achievements/AchievementToast";
@@ -148,14 +149,40 @@ export default function OpenWhenCategoryPage({
       if (data && data.length > 0) {
         setCards(data);
       } else {
-        setCards([
-          {
-            id: "fallback",
-            category,
-            content: getFallbackContent(category),
-            author: "MoodVerse",
-          },
-        ]);
+        // Try quotes pool first — use 3 random quotes for this category
+        const quotePromises = [
+          getOpenWhenQuote(category),
+          getOpenWhenQuote(category),
+          getOpenWhenQuote(category),
+        ];
+        const quotes = await Promise.all(quotePromises);
+        const validQuotes = quotes.filter(Boolean);
+
+        if (validQuotes.length > 0) {
+          const seen = new Set<string>();
+          const uniqueQuotes = validQuotes.filter((q) => {
+            if (!q || seen.has(q.content)) return false;
+            seen.add(q.content);
+            return true;
+          });
+          setCards(
+            uniqueQuotes.map((q) => ({
+              id:       q!.id,
+              category,
+              content:  q!.content,
+              author:   q!.author,
+            }))
+          );
+        } else {
+          setCards([
+            {
+              id:       "fallback",
+              category,
+              content:  getFallbackContent(category),
+              author:   "MoodVerse",
+            },
+          ]);
+        }
       }
       setIsLoading(false);
     }

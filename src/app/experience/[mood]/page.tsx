@@ -17,6 +17,7 @@ import { trackMoodVisit } from "@/lib/achievements/achievementEngine";
 import { useAchievements } from "@/hooks/useAchievements";
 import { AchievementToast } from "@/components/achievements/AchievementToast";
 import type { MoodId, Quote } from "@/types";
+import { getRandomQuote } from "@/lib/supabase/quotes";
 
 const moodGreetings: Record<MoodId, string> = {
   happy:       "Your day is lit with warmth and golden chances.",
@@ -147,21 +148,23 @@ export default function ExperiencePage({
   }, [moodId, activeMoodConfig.id, setActiveMoodId]);
 
   useEffect(() => {
-    if (!user?.id) return;
-    trackMoodVisit(user.id, validatedMoodId).then(() => {
-      triggerAchievement({ type: "mood_visit" });
-    });
-  }, [validatedMoodId, user?.id]);
-
-  useEffect(() => {
-    // Check session cache first — avoid repeat Supabase calls
     const cacheKey = `quote_${moodId}`;
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
       try {
-        setQuote(JSON.parse(cached));
-        setLoadingQuote(false);
-        return;
+        const parsed = JSON.parse(cached);
+        // Only use cache if set in last 30 minutes
+        if (parsed.ts && Date.now() - parsed.ts < 1800000) {
+          setQuote({
+            id:        parsed.id,
+            text:      parsed.content,
+            author:    parsed.author,
+            moodId:    parsed.mood,
+            createdAt: new Date().toISOString(),
+          });
+          setLoadingQuote(false);
+          return;
+        }
       } catch {
         sessionStorage.removeItem(cacheKey);
       }
@@ -170,47 +173,27 @@ export default function ExperiencePage({
     async function loadQuote() {
       setLoadingQuote(true);
       try {
-        const supabase = createSupabaseClient();
-        const { data, error } = await supabase
-          .from("quotes")
-          .select("id, text, author, mood_id, created_at")
-          .eq("mood_id", moodId)
-          .limit(10);
-
-        if (error) throw error;
-
-        let selected: Quote;
-        if (data && data.length > 0) {
-          selected = data[Math.floor(Math.random() * data.length)] as unknown as Quote;
-        } else {
-          const fallback = FALLBACK_QUOTES[selectedMood.id] ?? FALLBACK_QUOTES[DEFAULT_MOOD_ID];
-          selected = {
-            id: `${selectedMood.id}-fallback`,
-            text: fallback[Math.floor(Math.random() * fallback.length)],
-            author: "MoodVerse",
-            moodId: selectedMood.id,
+        const result = await getRandomQuote(moodId);
+        if (result) {
+          setQuote({
+            id:        result.id,
+            text:      result.content,
+            author:    result.author,
+            moodId:    result.mood as import("@/types").MoodId,
             createdAt: new Date().toISOString(),
-          };
+          });
+          // Cache for 30 minutes with timestamp
+          sessionStorage.setItem(cacheKey, JSON.stringify({ ...result, ts: Date.now() }));
         }
-        // Cache for this session
-        sessionStorage.setItem(cacheKey, JSON.stringify(selected));
-        setQuote(selected);
       } catch {
-        const fallback = FALLBACK_QUOTES[selectedMood.id] ?? FALLBACK_QUOTES[DEFAULT_MOOD_ID];
-        setQuote({
-          id: `${selectedMood.id}-fallback`,
-          text: fallback[Math.floor(Math.random() * fallback.length)],
-          author: "MoodVerse",
-          moodId: selectedMood.id,
-          createdAt: new Date().toISOString(),
-        });
+        // Keep existing fallback if already set
       } finally {
         setLoadingQuote(false);
       }
     }
 
     loadQuote();
-  }, [moodId, selectedMood.id]);
+  }, [moodId]);
 
   const quoteText   = quote?.text ?? "Gathering the right words for your mood...";
   const quoteAuthor = quote?.author ? `— ${quote.author}` : "";

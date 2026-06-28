@@ -21,6 +21,7 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  isTransition?: boolean;
 }
 
 const CHAT_PERSONALITIES: {
@@ -59,6 +60,27 @@ const STARTER_PROMPTS: Partial<Record<AiPersonality, string[]>> = {
   villain:      ["Everyone underestimates me", "I want to make a power move", "How do I outsmart this situation"],
 };
 
+const PERSONALITY_TRANSITIONS: Record<AiPersonality, string> = {
+  sigma:        "Sigma mode. I've read the room. Let's cut through the noise.",
+  friend:       "Hey, I've got you. Tell me what's going on — I'm listening.",
+  love:         "I'm here now. Whatever you're feeling, let's sit with it together. 💙",
+  motivator:    "Alright, I'm in. Whatever we were talking about — let's turn it into fuel. 🔥",
+  roast:        "Oh interesting... I've seen this conversation. This is genuinely concerning. 😂 Let's go.",
+  therapist:    "I've been following along. There's a lot here worth exploring. Where do you want to start?",
+  gym:          "I caught up. Now let's channel whatever this is into something physical and powerful. 💪",
+  career:       "Noted everything. Let me give you the strategic lens on this situation.",
+  philosopher:  "I've observed. Now let me offer you a completely different way to see all of this.",
+  poet:         "I've felt the weight of this conversation. Let me speak to it differently... ✍️",
+  sigma_female: "I see exactly what's happening here. Unbothered. Let's be precise. ⚡",
+  villain:      "Fascinating. I've assessed the situation. Now let's think several moves ahead. 🎭",
+  // Legacy personalities kept for API compatibility
+  support:      "I'm here now. Let's take this slowly and carefully.",
+  savage:       "Got the full picture. Time to be brutally honest.",
+  study:        "I've reviewed the situation. Let's approach this systematically.",
+  pickup:       "Interesting dynamics here. Let me reframe this for you.",
+  future:       "I remember this moment. This is where it all changed.",
+};
+
 function timeLabel(date: Date): string {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -74,6 +96,8 @@ export function AIChatPage({ mood }: AIChatPageProps) {
   const [isLoading, setIsLoading]               = useState(false);
   const [isTyping, setIsTyping]                 = useState(false);
   const [showPersonalities, setShowPersonalities] = useState(false);
+
+  const previousPersonalityRef = useRef<AiPersonality>("sigma");
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef  = useRef<HTMLTextAreaElement>(null);
@@ -94,10 +118,26 @@ export function AIChatPage({ mood }: AIChatPageProps) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  // Clear chat when personality changes
+  // Clear chat when personality changes — REPLACED BY transition injection below
+  // (old clear-on-switch useEffect removed)
+
+  // Inject a transition message when personality switches mid-conversation
   useEffect(() => {
-    setMessages([]);
+    if (previousPersonalityRef.current === personality) return;
+
+    if (messages.length > 0) {
+      const transitionMsg: Message = {
+        role:         "assistant",
+        content:      PERSONALITY_TRANSITIONS[personality],
+        timestamp:    new Date(),
+        isTransition: true,
+      };
+      setMessages((prev) => [...prev, transitionMsg]);
+    }
+
+    previousPersonalityRef.current = personality;
     setInput("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personality]);
 
   async function handleSend() {
@@ -121,10 +161,12 @@ export function AIChatPage({ mood }: AIChatPageProps) {
     }
 
     try {
-      const conversationHistory = messages.map((m) => ({
-        role:    m.role,
-        content: m.content,
-      }));
+      const conversationHistory = messages
+        .filter((m) => !m.isTransition)
+        .map((m) => ({
+          role:    m.role,
+          content: m.content,
+        }));
 
       const res = await fetch("/api/ai/chat", {
         method:  "POST",
@@ -231,6 +273,7 @@ export function AIChatPage({ mood }: AIChatPageProps) {
                     onClick={() => {
                       setPersonality(p.id);
                       setShowPersonalities(false);
+                      inputRef.current?.focus();
                     }}
                     className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border transition-all text-center ${
                       personality === p.id
@@ -327,9 +370,16 @@ export function AIChatPage({ mood }: AIChatPageProps) {
                       className={`px-4 py-3 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
                         msg.role === "user"
                           ? "bg-purple-500/80 text-white rounded-tr-sm"
+                          : msg.isTransition
+                          ? "bg-white/5 text-white/50 rounded-tl-sm border border-white/5 italic text-xs"
                           : "bg-white/10 text-white/90 rounded-tl-sm border border-white/10"
                       }`}
                     >
+                      {msg.isTransition && (
+                        <span className="text-white/30 text-xs not-italic block mb-1">
+                          — switched to {CHAT_PERSONALITIES.find((p) => p.id === personality)?.label}
+                        </span>
+                      )}
                       {msg.content}
                     </div>
                     <span className="text-white/20 text-xs px-1">

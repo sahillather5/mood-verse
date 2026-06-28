@@ -39,11 +39,6 @@ export function MoodHero({ mood, theme, greeting }: MoodHeroProps) {
             </h1>
             <p className="mx-auto max-w-3xl text-lg leading-8 text-white/80">{greeting}</p>
           </div>
-
-          <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/20 px-5 py-3 text-sm text-white/80">
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: theme.primary }} />
-            <span>Theme: {mood.name} — {theme.particleStyle} particles</span>
-          </div>
         </div>
       </motion.div>
     </section>

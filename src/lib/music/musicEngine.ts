@@ -51,6 +51,8 @@ export async function fetchTracksForMood(
   }
 
   const tryFetch = async (tags: string[]): Promise<JamendoTrack[]> => {
+    // Small delay so the page renders before music fetch starts
+    await new Promise((resolve) => setTimeout(resolve, 800));
     const tag = tags[Math.floor(Math.random() * tags.length)];
     const url =
       `https://api.jamendo.com/v3.0/tracks/` +

@@ -49,15 +49,8 @@ export async function POST(request: Request) {
   const moodContext = typeof mood === "string" && mood.length > 0 ? `The user is feeling ${mood}.` : "";
 
   const historyItems: AiConversationItem[] = Array.isArray(conversationHistory)
-    ? (conversationHistory.filter(isConversationItem) as AiConversationItem[])
+    ? (conversationHistory.filter(isConversationItem) as AiConversationItem[]).slice(-6)
     : [];
-
-  if (historyItems.length >= 20) {
-    return NextResponse.json(
-      { error: "Rate limit reached: maximum 20 messages per session." },
-      { status: 429 }
-    );
-  }
 
   const systemPrompt = PERSONALITY_SYSTEM_PROMPTS[personality as keyof typeof PERSONALITY_SYSTEM_PROMPTS];
   const historyText = historyItems
@@ -75,7 +68,13 @@ export async function POST(request: Request) {
   const prompt = `${systemPrompt}${moodContext ? `\n\n${moodContext}` : ""}${historyText ? `\n\n${historyText}` : ""}\n\nUser: ${message}\nAI:`;
 
   try {
-    const responseText = await generateAIResponse(prompt, personality);
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("AI response timeout")), 15000)
+    );
+    const responseText = await Promise.race([
+      generateAIResponse(prompt, personality),
+      timeoutPromise,
+    ]);
     return NextResponse.json({ response: responseText });
   } catch (error) {
     console.error("AI chat route error:", {

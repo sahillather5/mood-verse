@@ -302,7 +302,10 @@ export default function ExperiencePage({
         setVolume={music.setVolume}
         track={music.track}
         currentJamendoTrack={music.currentJamendoTrack}
+        currentSaavnTrack={music.currentSaavnTrack}
         isLoading={music.isLoading}
+        language={music.language}
+        setLanguage={music.setLanguage}
       />
 
       <AchievementToast

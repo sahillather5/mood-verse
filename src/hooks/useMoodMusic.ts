@@ -8,8 +8,14 @@ import {
   type MoodTrack,
   type JamendoTrack,
 } from "@/lib/music/musicEngine";
+import {
+  fetchHindiTracksForMood,
+  getRandomSaavnTrack,
+  type SaavnTrack,
+} from "@/lib/music/saavnEngine";
 
-const STORAGE_KEY = "moodverse_music_enabled";
+const STORAGE_KEY  = "moodverse_music_enabled";
+const LANGUAGE_KEY = "moodverse_music_language";
 
 export interface UseMoodMusicReturn {
   isPlaying: boolean;
@@ -19,7 +25,10 @@ export interface UseMoodMusicReturn {
   setVolume: (v: number) => void;
   track: MoodTrack;
   currentJamendoTrack: JamendoTrack | null;
+  currentSaavnTrack: SaavnTrack | null;
   isLoading: boolean;
+  language: "en" | "hi";
+  setLanguage: (lang: "en" | "hi") => void;
 }
 
 export function useMoodMusic(moodId: string): UseMoodMusicReturn {
@@ -29,29 +38,39 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
   const [isMuted, setIsMuted]       = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
     const saved = localStorage.getItem(STORAGE_KEY);
-    // null → first visit → start muted; "true" means user enabled it
     return saved === null ? true : saved === "false";
   });
   const [volume, setVolumeState]    = useState(0.4);
   const [currentJamendoTrack, setCurrentJamendoTrack] =
     useState<JamendoTrack | null>(null);
+  const [currentSaavnTrack, setCurrentSaavnTrack] =
+    useState<SaavnTrack | null>(null);
   const [isLoading, setIsLoading]   = useState(false);
   const [tracks, setTracks]         = useState<JamendoTrack[]>([]);
+  const [hindiTracks, setHindiTracks] = useState<SaavnTrack[]>([]);
+  const [language, setLanguageState] = useState<"en" | "hi">(() => {
+    if (typeof window === "undefined") return "en";
+    return (localStorage.getItem(LANGUAGE_KEY) as "en" | "hi") ?? "en";
+  });
 
   const track = getMusicForMood(moodId);
 
-  // Stable refs — avoid stale closures in callbacks without re-creating them
-  const isMutedRef  = useRef(isMuted);
-  const volumeRef   = useRef(volume);
-  const moodIdRef   = useRef(moodId);
-  const tracksRef   = useRef(tracks);
+  // Stable refs
+  const isMutedRef     = useRef(isMuted);
+  const volumeRef      = useRef(volume);
+  const moodIdRef      = useRef(moodId);
+  const tracksRef      = useRef(tracks);
+  const languageRef    = useRef(language);
+  const hindiTracksRef = useRef(hindiTracks);
 
-  useEffect(() => { isMutedRef.current = isMuted;   }, [isMuted]);
-  useEffect(() => { volumeRef.current  = volume;    }, [volume]);
-  useEffect(() => { moodIdRef.current  = moodId;    }, [moodId]);
-  useEffect(() => { tracksRef.current  = tracks;    }, [tracks]);
+  useEffect(() => { isMutedRef.current     = isMuted;     }, [isMuted]);
+  useEffect(() => { volumeRef.current      = volume;      }, [volume]);
+  useEffect(() => { moodIdRef.current      = moodId;      }, [moodId]);
+  useEffect(() => { tracksRef.current      = tracks;      }, [tracks]);
+  useEffect(() => { languageRef.current    = language;    }, [language]);
+  useEffect(() => { hindiTracksRef.current = hindiTracks; }, [hindiTracks]);
 
-  // ── Stop and clean up the current audio element ──────────────────────────
+  // ── Stop current audio ────────────────────────────────────────────────────
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
@@ -61,7 +80,7 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
     setIsPlaying(false);
   }, []);
 
-  // ── Start playing a specific Jamendo track ────────────────────────────────
+  // ── Play a Jamendo track ──────────────────────────────────────────────────
   const playTrack = useCallback(
     (jamendoTrack: JamendoTrack, vol: number) => {
       stopAudio();
@@ -71,7 +90,6 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
       audio.crossOrigin = "anonymous";
       audioRef.current = audio;
 
-      // Auto-advance to a random next track when this one ends
       audio.addEventListener("ended", () => {
         const available = tracksRef.current;
         if (available.length > 0) {
@@ -88,21 +106,21 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
         .then(() => {
           setIsPlaying(true);
           setCurrentJamendoTrack(jamendoTrack);
+          setCurrentSaavnTrack(null);
         })
         .catch((err) => {
-          console.warn("Audio play failed:", err);
+          console.warn("Jamendo play failed:", err);
           setIsPlaying(false);
         });
     },
     [stopAudio]
   );
 
-  // ── Fetch tracks from Jamendo, then play a random one ────────────────────
+  // ── Load + play Jamendo ───────────────────────────────────────────────────
   const loadAndPlay = useCallback(
     async (mood: string, vol: number) => {
       setIsLoading(true);
       try {
-        // Re-use already-fetched pool if available
         let available = tracksRef.current;
         if (available.length === 0) {
           available = await fetchTracksForMood(mood);
@@ -113,7 +131,7 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
           playTrack(selected, vol);
         }
       } catch (err) {
-        console.warn("Failed to load tracks:", err);
+        console.warn("Failed to load Jamendo tracks:", err);
       } finally {
         setIsLoading(false);
       }
@@ -121,18 +139,78 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
     [playTrack]
   );
 
-  // ── Reset track pool when mood changes ───────────────────────────────────
+  // ── Load + play Hindi (Saavn) ─────────────────────────────────────────────
+  const loadAndPlayHindi = useCallback(
+    async (mood: string, vol: number) => {
+      setIsLoading(true);
+      try {
+        let available = hindiTracksRef.current;
+        if (available.length === 0) {
+          available = await fetchHindiTracksForMood(mood);
+          setHindiTracks(available);
+        }
+        const selected = getRandomSaavnTrack(available);
+        if (selected) {
+          stopAudio();
+
+          const audio = new Audio(selected.audio);
+          audio.volume = vol;
+          audio.crossOrigin = "anonymous";
+          audioRef.current = audio;
+
+          audio.addEventListener("ended", () => {
+            const pool = hindiTracksRef.current;
+            if (pool.length > 0) {
+              const next = getRandomSaavnTrack(pool);
+              if (next) {
+                setCurrentSaavnTrack(next);
+                const a = new Audio(next.audio);
+                a.volume = volumeRef.current;
+                a.crossOrigin = "anonymous";
+                audioRef.current = a;
+                a.play().catch(() => {});
+              }
+            }
+          });
+
+          audio
+            .play()
+            .then(() => {
+              setIsPlaying(true);
+              setCurrentSaavnTrack(selected);
+              setCurrentJamendoTrack(null);
+            })
+            .catch((err) => {
+              console.warn("Hindi audio play failed:", err);
+              setIsPlaying(false);
+            });
+        }
+      } catch (err) {
+        console.warn("Failed to load Hindi tracks:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [stopAudio]
+  );
+
+  // ── Reset on mood change ──────────────────────────────────────────────────
   useEffect(() => {
     setTracks([]);
+    setHindiTracks([]);
     setCurrentJamendoTrack(null);
-    // Only auto-play if the user had already enabled music
+    setCurrentSaavnTrack(null);
     if (!isMutedRef.current) {
-      loadAndPlay(moodId, volumeRef.current);
+      if (languageRef.current === "hi") {
+        loadAndPlayHindi(moodId, volumeRef.current);
+      } else {
+        loadAndPlay(moodId, volumeRef.current);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moodId]);
 
-  // ── Sync volume to live audio element ────────────────────────────────────
+  // ── Sync volume to live element ───────────────────────────────────────────
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = volume;
@@ -141,16 +219,17 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
 
   // ── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
-    return () => {
-      stopAudio();
-    };
+    return () => { stopAudio(); };
   }, [stopAudio]);
 
   // ── Toggle play / stop ────────────────────────────────────────────────────
-  // First click creates the Audio inside a user gesture → satisfies autoplay policy
   const toggle = useCallback(() => {
     if (isMutedRef.current) {
-      loadAndPlay(moodIdRef.current, volumeRef.current);
+      if (languageRef.current === "hi") {
+        loadAndPlayHindi(moodIdRef.current, volumeRef.current);
+      } else {
+        loadAndPlay(moodIdRef.current, volumeRef.current);
+      }
       setIsMuted(false);
       if (typeof window !== "undefined") {
         localStorage.setItem(STORAGE_KEY, "true");
@@ -162,8 +241,9 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
         localStorage.setItem(STORAGE_KEY, "false");
       }
     }
-  }, [loadAndPlay, stopAudio]);
+  }, [loadAndPlay, loadAndPlayHindi, stopAudio]);
 
+  // ── Volume ────────────────────────────────────────────────────────────────
   const setVolume = useCallback((v: number) => {
     const clamped = Math.min(1, Math.max(0, v));
     setVolumeState(clamped);
@@ -171,6 +251,29 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
       audioRef.current.volume = clamped;
     }
   }, []);
+
+  // ── Language switch ───────────────────────────────────────────────────────
+  const setLanguage = useCallback(
+    (lang: "en" | "hi") => {
+      if (lang === languageRef.current) return;
+      setLanguageState(lang);
+      if (typeof window !== "undefined") {
+        localStorage.setItem(LANGUAGE_KEY, lang);
+      }
+      setTracks([]);
+      setHindiTracks([]);
+      setCurrentJamendoTrack(null);
+      setCurrentSaavnTrack(null);
+      if (!isMutedRef.current) {
+        if (lang === "hi") {
+          loadAndPlayHindi(moodIdRef.current, volumeRef.current);
+        } else {
+          loadAndPlay(moodIdRef.current, volumeRef.current);
+        }
+      }
+    },
+    [loadAndPlay, loadAndPlayHindi]
+  );
 
   return {
     isPlaying,
@@ -180,6 +283,9 @@ export function useMoodMusic(moodId: string): UseMoodMusicReturn {
     setVolume,
     track,
     currentJamendoTrack,
+    currentSaavnTrack,
     isLoading,
+    language,
+    setLanguage,
   };
 }

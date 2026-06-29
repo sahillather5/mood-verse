@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use } from "react";
 import { motion } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { getCapsuleByToken, markCapsuleAsOpened } from "@/lib/supabase/capsules";
 import { getMoodTheme } from "@/lib/mood/themeEngine";
 import { MOODS } from "@/constants";
@@ -12,11 +12,29 @@ import type { EmotionCapsule } from "@/types/capsule";
 export default function CapsuleViewPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isNewlyCreated = searchParams.get("created") === "true";
+  const [showShareBanner, setShowShareBanner] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const [capsule, setCapsule] = useState<EmotionCapsule | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+
+  useEffect(() => {
+    if (isNewlyCreated) {
+      setShowShareBanner(true);
+    }
+  }, [isNewlyCreated]);
+
+  function handleCopyLink() {
+    const url = window.location.href.replace("?created=true", "");
+    navigator.clipboard.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    });
+  }
 
   useEffect(() => {
     async function loadCapsule() {
@@ -75,7 +93,47 @@ export default function CapsuleViewPage({ params }: { params: Promise<{ token: s
     return <EnvelopeScene capsule={capsule} theme={theme} moodData={moodData} onOpen={() => setOpened(true)} />;
   }
 
-  return <CapsuleContent capsule={capsule} theme={theme} moodData={moodData} />;
+  return (
+    <>
+      {showShareBanner && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="fixed top-0 left-0 right-0 z-50 px-4 py-4 bg-black/90 backdrop-blur-xl border-b border-white/10"
+        >
+          <div className="max-w-2xl mx-auto flex flex-col sm:flex-row items-center gap-4">
+            <div className="flex-1 text-center sm:text-left">
+              <p className="text-white font-bold text-sm">
+                🎉 Capsule created successfully!
+              </p>
+              <p className="text-white/50 text-xs mt-0.5">
+                Share this link with {capsule.recipientName}
+              </p>
+            </div>
+            <div className="flex gap-3 flex-shrink-0">
+              <button
+                onClick={handleCopyLink}
+                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+                  copied
+                    ? "bg-green-500 text-white"
+                    : "bg-purple-500 hover:bg-purple-400 text-white"
+                }`}
+              >
+                {copied ? "✓ Copied!" : "Copy Link"}
+              </button>
+              <button
+                onClick={() => setShowShareBanner(false)}
+                className="px-4 py-2 rounded-xl text-sm text-white/50 hover:text-white border border-white/10 hover:border-white/30 transition-all"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+      <CapsuleContent capsule={capsule} theme={theme} moodData={moodData} />
+    </>
+  );
 }
 
 function EnvelopeScene({ capsule, theme, moodData, onOpen }: { capsule: EmotionCapsule; theme: any; moodData: any; onOpen: () => void }) {

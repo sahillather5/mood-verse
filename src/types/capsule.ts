@@ -40,6 +40,10 @@ export interface EmotionCapsule {
   quoteAuthor?: string;
   storyCards: StoryCard[];
   signature: string;
+  musicTrackId?: string;
+  musicTrackName?: string;
+  musicArtist?: string;
+  musicAudio?: string;
   viewCount: number;
   openedAt?: string;
   createdAt: string;

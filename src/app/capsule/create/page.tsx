@@ -6,8 +6,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { MOODS, DEFAULT_MOOD_ID } from "@/constants";
 import { getMoodTheme } from "@/lib/mood/themeEngine";
 import type { CapsuleOccasion, MoodId } from "@/types";
-import { generateCapsuleContent } from "@/lib/ai/capsuleGenerator";
 import { saveCapsule } from "@/lib/supabase/capsules";
+import { CapsuleMusicPicker } from "@/components/capsule/CapsuleMusicPicker";
+import { useAuth } from "@/hooks/useAuth";
 
 const occasions: { value: CapsuleOccasion; label: string; emoji: string }[] = [
   { value: "birthday", label: "Birthday", emoji: "🎂" },
@@ -25,6 +26,7 @@ function generateShareToken(): string {
 
 export default function CreateCapsulePage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [step, setStep] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +40,12 @@ export default function CreateCapsulePage() {
   const [recipientNickname, setRecipientNickname] = useState("");
   const [insideJoke, setInsideJoke] = useState("");
   const [favoriteColor, setFavoriteColor] = useState("");
+  const [selectedMusic, setSelectedMusic] = useState<{
+    id: string;
+    name: string;
+    artist: string;
+    audio: string;
+  } | null>(null);
 
   // Generated content
   const [generatedContent, setGeneratedContent] = useState<any>(null);
@@ -62,17 +70,27 @@ export default function CreateCapsulePage() {
     setIsLoading(true);
 
     try {
-      const content = await generateCapsuleContent({
-        senderName,
-        recipientName,
-        recipientNickname: recipientNickname || undefined,
-        occasion,
-        message,
-        insideJoke: insideJoke || undefined,
-        mood: moodData.name,
+      const res = await fetch("/api/capsule/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          senderName,
+          recipientName,
+          recipientNickname: recipientNickname || undefined,
+          occasion,
+          message,
+          insideJoke: insideJoke || undefined,
+          mood: moodData.name,
+        }),
       });
 
-      setGeneratedContent(content);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Generation failed");
+      }
+
+      setGeneratedContent(data.content);
       setStep(3);
     } catch (err) {
       console.error("Error generating content:", err);
@@ -83,6 +101,11 @@ export default function CreateCapsulePage() {
   };
 
   const handleSaveCapsule = async () => {
+    if (!user?.id) {
+      router.push("/auth/login");
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
 
@@ -90,8 +113,8 @@ export default function CreateCapsulePage() {
       const token = generateShareToken();
       const capsule = await saveCapsule({
         token,
-        creatorId: "temp-user", // Would be actual user ID from auth
-        creatorName: senderName,
+        creatorId: user?.id ?? "",
+        creatorName: user?.username ?? user?.email?.split("@")[0] ?? "Anonymous",
         recipientName,
         recipientNickname: recipientNickname || undefined,
         moodId,
@@ -105,6 +128,10 @@ export default function CreateCapsulePage() {
         quoteAuthor: generatedContent.quoteAuthor,
         storyCards: generatedContent.storyCards,
         signature: senderName,
+        musicTrackId:   selectedMusic?.id,
+        musicTrackName: selectedMusic?.name,
+        musicArtist:    selectedMusic?.artist,
+        musicAudio:     selectedMusic?.audio,
         viewCount: 0,
       });
 
@@ -319,6 +346,13 @@ export default function CreateCapsulePage() {
                       />
                     </div>
                   </div>
+
+                  {/* Music Picker */}
+                  <CapsuleMusicPicker
+                    moodId={moodId}
+                    selected={selectedMusic}
+                    onSelect={setSelectedMusic}
+                  />
                 </div>
 
                 {error && <div className="p-4 rounded-xl bg-red-500/20 border border-red-500/50 text-red-200 text-sm">{error}</div>}
